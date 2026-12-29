@@ -37,7 +37,8 @@ The included `render.yaml` defines a free web service: build
 
 | Key | Action |
 |---|---|
-| W A S D | Move |
+| W A S D or Arrow keys | Move (arrows: up/down/strafe) |
+| , and . | Turn left / right (mouse-free) |
 | Mouse | Look (pointer lock) |
 | Left click | Shoot / swing pickaxe |
 | Right click | Aim (sniper zooms) |
