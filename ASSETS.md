@@ -81,3 +81,20 @@ Auto-skinning: mesh warped to skeleton landmarks, anatomical bone-segment
 distance weights, adjacency smoothing, top-4 influences. No payment, no
 Fortnite/Epic assets or branding. Old Quaternius soldier GLBs remain in the
 folder but are no longer loaded.
+
+## Round 5 additions (2026-12-30) — realistic rigged operator + ballistic cover
+| File | Model/asset | Source | License |
+|---|---|---|---|
+| assets/models/operator-female.glb | Female Soldier, rigged (walk/run), olive uniform + tan plate carrier + helmet; source 300k tris/15MB, welded + simplified to 36k tris, textures 1024, 2.4MB via gltf-transform | https://grab3d.com/models/characters/female-soldier/ | CC0 1.0 (free commercial, no attribution, no login) |
+
+Round 4 Mint auto-skinned soldiers were rejected in playtest (face/weapon
+misaligned, skin shredding on arm poses) and are no longer loaded. The Grab3D
+operator is a properly authored rig; two-hand weapon grip is solved with an
+in-house numeric two-bone IK (hand on grip/foregrip, elbow pole), shouldered
+aim, recoil/lean/flinch and a procedural death fall. Babylon BoneIKController
+was tested and explodes on this mirrored glTF rig, so it is not used.
+Ballistic cover: analytic AABB/cylinder registry for brick ruins, barriers,
+containers, buildings, cars, rocks, built walls and thin-instanced pine
+trunks; nearest hit wins, so shots stop on cover with impact particles and
+deal zero damage behind it (verified by `__game.coverTest()`).
+No payment, no Fortnite/Epic assets or branding.

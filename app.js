@@ -36,14 +36,14 @@ const canvas=$('game');
 const engine=new BABYLON.Engine(canvas,true,{preserveDrawingBuffer:true,stencil:true,powerPreference:'high-performance'});
 engine.setHardwareScalingLevel(settings.quality==='low'?1.6:settings.quality==='medium'?1.25:1);
 const scene=new BABYLON.Scene(engine);
-scene.clearColor=new BABYLON.Color4(.16,.45,.95,1);
+scene.clearColor=new BABYLON.Color4(.55,.66,.78,1);
 scene.fogMode=BABYLON.Scene.FOGMODE_EXP2;
-scene.fogColor=new BABYLON.Color3(.55,.75,1);
+scene.fogColor=new BABYLON.Color3(.68,.76,.84);
 scene.fogDensity=.0008;
 scene.collisionsEnabled=true;
 try{
  const env=new BABYLON.HDRCubeTexture('assets/snow_field_puresky_1k.hdr',scene,256);
- scene.environmentTexture=env; scene.environmentIntensity=.95;
+ scene.environmentTexture=env; scene.environmentIntensity=.68;
 }catch(e){console.warn('HDRI env failed',e)}
 
 const camera=new BABYLON.FreeCamera('cam',V3(0,26,64),scene);
@@ -52,9 +52,9 @@ scene.activeCamera=camera;
 
 /* ---------- lighting (game-visuals: motivated sun + sky bounce) ---------- */
 const hemi=new BABYLON.HemisphericLight('hemi',V3(.2,1,.1),scene);
-hemi.intensity=.82; hemi.diffuse=new BABYLON.Color3(.78,.88,1); hemi.groundColor=new BABYLON.Color3(.55,.65,.75);
+hemi.intensity=.68; hemi.diffuse=new BABYLON.Color3(.68,.75,.84); hemi.groundColor=new BABYLON.Color3(.32,.36,.40);
 const sun=new BABYLON.DirectionalLight('sun',V3(-.55,-1,-.35),scene);
-sun.position=V3(120,180,80); sun.intensity=3.3; sun.diffuse=new BABYLON.Color3(1,.92,.8);
+sun.position=V3(120,180,80); sun.intensity=3.3; sun.diffuse=new BABYLON.Color3(1,.88,.72);
 const shadowGen=new BABYLON.ShadowGenerator(settings.quality==='low'?1024:2048,sun);
 shadowGen.usePercentageCloserFiltering=true; shadowGen.filteringQuality=BABYLON.ShadowGenerator.QUALITY_HIGH;
 shadowGen.bias=.0002; shadowGen.normalBias=.02; shadowGen.setDarkness(.22); shadowGen.contactHardeningLightSizeUVRatio=.04;
@@ -121,13 +121,30 @@ const colliders=[]; // {x,z,r} circles
 const pickables=[]; // meshes raycasts can hit (declared before dome/props build)
 const boxes=[];     // {minX,maxX,minZ,maxZ,top}
 function addCollider(x,z,r){colliders.push({x,z,r})}
+/* Ballistic cover: analytic AABBs/cylinders checked against EVERY shot, so a
+   brick wall, tree trunk, rock, building or car physically stops the bullet
+   before it can reach a character behind it (thin-instanced trees included). */
+const coverBoxes=[];    // {min:Vector3,max:Vector3,surface,dynamic}
+const coverCylinders=[];// {x,z,r,y0,y1,surface,dynamic}
+function registerCoverBox(min,max,surface='concrete',dynamic=false){
+ coverBoxes.push({min:min.clone(),max:max.clone(),surface,dynamic});
+}
+function registerCoverMesh(mesh,surface='concrete',pad=.03,dynamic=false){
+ if(!mesh?.getHierarchyBoundingVectors)return;
+ mesh.computeWorldMatrix(true);
+ const bb=mesh.getHierarchyBoundingVectors(true);
+ registerCoverBox(bb.min.subtract(V3(pad,pad,pad)),bb.max.add(V3(pad,pad,pad)),surface,dynamic);
+}
+function registerCoverCylinder(x,z,r,y0,y1,surface='wood',dynamic=false){
+ coverCylinders.push({x,z,r,y0,y1,surface,dynamic});
+}
 function buildTerrain(){
  const size=460,sub=190;
  const ground=BABYLON.MeshBuilder.CreateGround('ground',{width:size,height:size,subdivisions:sub,updatable:true},scene);
  const pos=ground.getVerticesData(BABYLON.VertexBuffer.PositionKind);
  const colors=new Float32Array(pos.length/3*4);
- const snow=[1.02,1.05,1.08],snowShadow=[.86,.93,1],rock=[.52,.58,.66],slate=[.68,.75,.82],
-  dirt=[.52,.48,.42],ice=[.6,.8,.9],sand=[.68,.66,.58];
+ const snow=[.84,.88,.92],snowShadow=[.62,.70,.79],rock=[.27,.31,.36],slate=[.40,.45,.51],
+  dirt=[.30,.27,.22],ice=[.34,.49,.57],sand=[.43,.41,.36];
  for(let i=0;i<pos.length;i+=3){
   const x=pos[i],z=pos[i+2],h=groundH(x,z); pos[i+1]=h;
   const slope=Math.abs(groundH(x+2,z)-h)+Math.abs(groundH(x,z+2)-h);
@@ -154,7 +171,7 @@ function buildTerrain(){
  water.material=pbr('water',{color:'#24586e',bump:snowNor,bumpLevel:.12,metallic:.05,roughness:.04,alpha:.92,env:1.1});
  water.isPickable=false;
  // road ring + spokes (asphalt ribbons slightly above snow)
- const roadMat=pbr('road',{color:'#7d8894',tex:asphaltTex,bump:asphaltNor,roughness:.94});
+ const roadMat=pbr('road',{color:'#454c54',tex:asphaltTex,bump:asphaltNor,roughness:.97,env:.22});
  function road(x,z,len,rot){
   const r=BABYLON.MeshBuilder.CreateGround('road',{width:7.5,height:len,subdivisions:48,updatable:true},scene);
   r.position.set(x,0,z); r.rotation.y=rot; r.material=roadMat; r.receiveShadows=true;
@@ -168,7 +185,7 @@ function buildTerrain(){
   r.updateVerticesData(BABYLON.VertexBuffer.PositionKind,p);
   r.createNormals(true);
   // worn centre line segments following the same drape
-  const lineMat=pbr('roadLine',{color:'#d8c98a',roughness:.8});
+  const lineMat=pbr('roadLine',{color:'#9c8f62',roughness:.9});
   for(let s=-len/2+4;s<len/2-3;s+=7){
    const wx=x+s*sin,wz=z+s*cos;
    const seg=BABYLON.MeshBuilder.CreateBox('roadLine',{width:.28,height:.05,depth:3.4},scene);
@@ -188,12 +205,12 @@ function buildSky(){
  BABYLON.Effect.ShadersStore['sdSkyFragmentShader']=
  'precision highp float;varying vec3 vP;uniform float uNight;'+
  'void main(){vec3 d=normalize(vP);float h=clamp(d.y,-.1,1.0);'+
- 'vec3 hor=mix(vec3(.30,.62,1.12),vec3(.08,.12,.2),uNight);'+
- 'vec3 zen=mix(vec3(.0,.16,1.18),vec3(.02,.05,.11),uNight);'+
+ 'vec3 hor=mix(vec3(.72,.80,.88),vec3(.08,.12,.2),uNight);'+
+ 'vec3 zen=mix(vec3(.34,.52,.74),vec3(.02,.05,.11),uNight);'+
  'vec3 col=mix(hor,zen,pow(max(h,0.),.55));'+
  'vec3 sd=normalize(vec3(-.55,.62,-.35));float s=max(dot(d,sd),0.);'+
  'col+=mix(vec3(1.,.9,.72),vec3(.35,.5,.75),uNight)*(pow(s,260.)*1.1+pow(s,10.)*.07);'+
- 'gl_FragColor=vec4(col*1.28,1.);}';
+ 'gl_FragColor=vec4(col*1.02,1.);}';
  const sky=BABYLON.MeshBuilder.CreateSphere('sky',{diameter:1500,segments:24,sideOrientation:BABYLON.Mesh.BACKSIDE},scene);
  const sm=new BABYLON.ShaderMaterial('skyMat',scene,{vertex:'sdSky',fragment:'sdSky'},{uniforms:['worldViewProjection','uNight']});
  sm.setFloat('uNight',0); sm.backFaceCulling=false; sm.disableDepthWrite=true;
@@ -237,17 +254,17 @@ function buildDome(){
   for(let i=0;i<14;i++){c.fillStyle='rgba(40,54,66,.18)';const x=Math.random()*256;
    c.fillRect(x,Math.random()*90,3,90+Math.random()*130)}
   dt.update();return dt})();
- const blockMats=['#e2edf4','#c9d9e4','#eef5f9','#bcd2df'].map((c,i)=>
-  pbr('domeBlock'+i,{color:c,tex:panelTex,bump:concrete2Nor,roughness:.82,metallic:.08,env:.55}));
- const snowCapMat=pbr('domeSnow',{color:'#d7e6f0',tex:snowTex,roughness:.95});
- const edgeMat=pbr('domeEdge',{color:'#dff4ff',emissive:'#8fd8ff',emissiveI:.85,roughness:.3});
+ const blockMats=['#778794','#667684','#85949f','#5d6d7a'].map((c,i)=>
+  pbr('domeBlock'+i,{color:c,tex:panelTex,bump:concrete2Nor,roughness:.9,metallic:.04,env:.4}));
+ const snowCapMat=pbr('domeSnow',{color:'#c3d2dd',tex:snowTex,roughness:.97});
+ const edgeMat=pbr('domeEdge',{color:'#b9cdd9',emissive:'#5d93ad',emissiveI:.28,roughness:.45});
  const cy=groundH(0,0);
  // dark slate plinth + glowing seam ring anchors the dome to the terrain
  const plinth=BABYLON.MeshBuilder.CreateCylinder('domePlinth',{diameter:36,height:1.1,tessellation:48},scene);
  plinth.position.set(0,cy+.35,0);
  plinth.material=pbr('plinth',{color:'#3d4a56',bump:rockTex,roughness:.85,metallic:.12});
  plinth.receiveShadows=true; shadowGen.addShadowCaster(plinth);
- plinth.metadata={surface:'rock'}; pickables.push(plinth);
+ plinth.metadata={surface:'concrete'}; pickables.push(plinth); registerCoverMesh(plinth,'concrete');
  const rings=[{r:15,y:1.2,n:18,s:3.4},{r:13.4,y:4.4,n:16,s:3.1},{r:11,y:7.4,n:14,s:2.8},{r:8,y:10,n:11,s:2.5},{r:4.6,y:12.2,n:8,s:2.2}];
  rings.forEach((ring,ri)=>{
   for(let i=0;i<ring.n;i++){
@@ -257,8 +274,8 @@ function buildDome(){
    const home=V3(Math.cos(a)*ring.r,cy+ring.y+.55,Math.sin(a)*ring.r);
    b.position.copyFrom(home); b.rotation.y=-a+Math.PI/2+rand(-.04,.04); b.rotation.z=rand(-.06,.06);
    b.material=blockMats[(i+ri*2)%blockMats.length]; b.receiveShadows=true; shadowGen.addShadowCaster(b);
-   b.metadata={surface:'rock',home,out:V3(Math.cos(a),rand(.25,.6),Math.sin(a)),phase:rand(Math.PI*2)};
-   b.parent=domeGroup; domeBlocks.push(b);
+   b.metadata={surface:'concrete',home,out:V3(Math.cos(a),rand(.25,.6),Math.sin(a)),phase:rand(Math.PI*2)};
+   b.parent=domeGroup; domeBlocks.push(b); registerCoverMesh(b,'concrete',.12);
    const cap=BABYLON.MeshBuilder.CreateBox('snowCap',{width:ring.s*.98,height:.22,depth:1.95},scene);
    cap.position.set(rand(-.08,.08),1.53,0); cap.rotation.z=rand(-.05,.05);
    cap.material=snowCapMat; cap.receiveShadows=true; cap.isPickable=false; cap.parent=b;
@@ -268,7 +285,7 @@ function buildDome(){
    if((i+ri)%3===0){
     const win=BABYLON.MeshBuilder.CreateBox('domeWin',{width:.5,height:1.15,depth:.06},scene);
     win.position.set(rand(-.6,.6),.1,.96);
-    win.material=pbr('domeWinMat',{color:'#cfeeff',emissive:'#7fd0f5',emissiveI:1.5,roughness:.25});
+    win.material=pbr('domeWinMat',{color:'#cfeeff',emissive:'#a8c8d8',emissiveI:.55,roughness:.25});
     win.isPickable=false; win.parent=b;
     const frame=BABYLON.MeshBuilder.CreateBox('domeWinFrame',{width:.66,height:1.31,depth:.04},scene);
     frame.position.set(win.position.x,.1,.93);
@@ -290,20 +307,20 @@ function buildDome(){
  crown.material=pbr('crownMat',{color:'#39454f',roughness:.42,metallic:.55}); crown.isPickable=false;
  const spire=BABYLON.MeshBuilder.CreatePolyhedron('spire',{type:1,size:1.5},scene);
  spire.scaling.y=2.1; spire.position.set(0,cy+17.4,0);
- spire.material=pbr('spireMat',{color:'#a8dcf5',emissive:'#4fa8cf',emissiveI:.8,roughness:.16,metallic:.1,alpha:.94});
+ spire.material=pbr('spireMat',{color:'#8fb4c6',emissive:'#3d6d84',emissiveI:.25,roughness:.28,metallic:.1,alpha:.96});
  spire.isPickable=false; spire.metadata={shard:true,phase:0,baseY:cy+17.4,spin:.25}; shards.push(spire);
- heartCore=BABYLON.MeshBuilder.CreateSphere('heart',{diameter:4.6,segments:24},scene);
+ heartCore=BABYLON.MeshBuilder.CreateSphere('heart',{diameter:3.1,segments:24},scene);
  heartCore.position.set(0,cy+6.4,0);
- heartCore.material=pbr('heartMat',{color:'#bfe9ff',emissive:'#63c7f2',emissiveI:1.35,roughness:.18});
+ heartCore.material=pbr('heartMat',{color:'#9fc4d8',emissive:'#4d84a0',emissiveI:.5,roughness:.3});
  heartCore.isPickable=false;
  heartLight=new BABYLON.PointLight('heartLight',heartCore.position.clone(),scene);
- heartLight.diffuse=new BABYLON.Color3(.5,.8,1); heartLight.intensity=240; heartLight.range=52;
+ heartLight.diffuse=new BABYLON.Color3(.45,.65,.8); heartLight.intensity=110; heartLight.range=52;
  // floating shards
- for(let i=0;i<22;i++){
-  const sh=BABYLON.MeshBuilder.CreatePolyhedron('shard',{type:1,size:rand(.28,.75)},scene);
+ for(let i=0;i<0;i++){
+  const sh=BABYLON.MeshBuilder.CreatePolyhedron('shard',{type:1,size:rand(.2,.45)},scene);
   const a=rand(Math.PI*2),r=rand(19,34);
   sh.position.set(Math.cos(a)*r,cy+rand(4,17),Math.sin(a)*r);
-  sh.material=pbr('shardMat',{color:'#9fc9de',emissive:'#4fa8cf',emissiveI:.3,roughness:.22,metallic:.1,alpha:.9});
+  sh.material=pbr('shardMat',{color:'#87a9ba',emissive:'#33596c',emissiveI:.12,roughness:.35,metallic:.08,alpha:.95});
   sh.metadata={shard:true,phase:rand(Math.PI*2),baseY:sh.position.y,spin:rand(.2,.8)};
   shadowGen.addShadowCaster(sh); shards.push(sh);
  }
@@ -313,18 +330,18 @@ const shards=[];
 buildDome();
 
 /* ---------- props: containers, towers, crates, barriers ---------- */
-function box(name,w,h,d,x,z,mat,rotY=0,yOff=null){
+function box(name,w,h,d,x,z,mat,rotY=0,yOff=null,surface='metal'){
  const m=BABYLON.MeshBuilder.CreateBox(name,{width:w,height:h,depth:d},scene);
  m.position.set(x,(yOff??groundH(x,z))+h/2,z); m.rotation.y=rotY;
  m.material=mat; m.receiveShadows=true; shadowGen.addShadowCaster(m);
- m.metadata={surface:'metal'}; pickables.push(m);
+ m.metadata={surface}; pickables.push(m); registerCoverMesh(m,surface,.02); registerCoverMesh(m,surface);
  return m;
 }
 function buildProps(){
- const contCols=['#8fb0c2','#c09a72','#7fb3b5','#a08fb5','#8fb596'];
+ const contCols=['#8a9aa4','#a08b74','#879b98','#948da0','#8a9c8e'];
  const spots=[[-34,26],[30,34],[-42,-18],[38,-30],[-18,58],[64,12],[-66,34],[18,-64],[-58,-52],[72,-44]];
  spots.forEach(([x,z],i)=>{
-  const mat=pbr('cont'+i,{color:contCols[i%contCols.length],tex:metalPhoto,bump:metalNor,bumpLevel:1.6,roughTex:metalRough,roughness:.68,metallic:.32,env:.9});
+  const mat=pbr('cont'+i,{color:contCols[i%contCols.length],tex:metalPhoto,bump:metalNor,bumpLevel:1.6,roughTex:metalRough,roughness:.62,metallic:.22,env:1.0});
   const rot=rand(Math.PI);
   box('container',7,2.8,2.6,x,z,mat,rot);
   if(i%3===0)box('containerTop',7,2.8,2.6,x+rand(-1,1),z+rand(-1,1),mat,rot+rand(-.12,.12),groundH(x,z)+2.8);
@@ -335,34 +352,34 @@ function buildProps(){
   const legMat=pbr('towerLeg',{color:'#4c5864',roughness:.5,metallic:.5});
   for(const [dx,dz] of [[-1.6,-1.6],[1.6,-1.6],[-1.6,1.6],[1.6,1.6]])
    box('towerLeg',.35,9,.35,x+dx,z+dz,legMat);
-  box('towerCab',4.6,2.6,4.6,x,z,pbr('towerCab',{color:'#9aa6ae',tex:concrete2,bump:concrete2Nor,roughness:.88}),0,groundH(x,z)+9);
+  box('towerCab',4.6,2.6,4.6,x,z,pbr('towerCab',{color:'#7e858b',tex:concrete2,bump:concrete2Nor,roughness:.94,env:.3}),0,groundH(x,z)+9,'concrete');
   box('towerRoof',5.4,.3,5.4,x,z,pbr('towerRoof',{color:'#39434e',roughness:.6,metallic:.3}),0,groundH(x,z)+11.6);
   addCollider(x,z,2.6);
  });
  // barriers + crates scattered (cover)
- const barMat=pbr('barrier',{color:'#aeb8bf',tex:concrete2,bump:concrete2Nor,roughness:.92});
+ const barMat=pbr('barrier',{color:'#8d8a84',tex:brickPhoto,bump:brickNor,bumpLevel:1.1,roughness:.96,env:.25});
  for(let i=0;i<26;i++){
   const a=rand(Math.PI*2),r=rand(24,125),x=Math.cos(a)*r,z=Math.sin(a)*r;
   if(groundH(x,z)<.2)continue;
-  box('barrier',3.2,1.15,.55,x,z,barMat,rand(Math.PI));
+  box('barrier',3.2,1.15,.55,x,z,barMat,rand(Math.PI),null,'brick');
   addCollider(x,z,1.7);
  }
  const crateMat=pbr('crate',{color:'#9a7a52',tex:woodPhoto,bump:woodNor,roughness:.94});
  for(let i=0;i<20;i++){
   const a=rand(Math.PI*2),r=rand(20,120),x=Math.cos(a)*r,z=Math.sin(a)*r;
   if(groundH(x,z)<.2)continue;
-  box('crate',1.5,1.5,1.5,x,z,crateMat,rand(Math.PI));
+  box('crate',1.5,1.5,1.5,x,z,crateMat,rand(Math.PI),null,'wood');
   addCollider(x,z,1.1);
  }
  // snow drifts, exposed slate rocks and weathered posts break up the flat white
- const driftMat=pbr('drift',{color:'#b9cddd',tex:snowTex,bump:snowTex,roughness:.97});
+ const driftMat=pbr('drift',{color:'#c9d6df',tex:snowTex,bump:snowTex,roughness:.97});
  const slateMat=pbr('slateRock',{color:'#8d99a4',tex:rockPhoto,bump:rockNor,roughness:.9});
  const postMat=pbr('post',{color:'#6e5136',tex:woodPhoto,bump:woodNor,roughness:.95});
  for(let i=0;i<90;i++){
   const a=rand(Math.PI*2),r=rand(16,145),x=Math.cos(a)*r,z=Math.sin(a)*r,y=groundH(x,z);
   if(y<.15)continue;
   const d=BABYLON.MeshBuilder.CreateSphere('drift',{diameter:rand(1.5,3.4),segments:10},scene);
-  d.scaling.set(rand(1,1.5),rand(.12,.24),rand(.7,1.1));
+  d.scaling.set(rand(1,1.5),rand(.07,.14),rand(.7,1.1));
   d.position.set(x,y+.05,z); d.rotation.y=rand(Math.PI);
   d.material=driftMat; d.receiveShadows=true; d.isPickable=false;
  }
@@ -373,7 +390,7 @@ function buildProps(){
   rock.scaling.set(rand(.8,1.7),rand(.55,1.15),rand(.8,1.4));
   rock.position.set(x,y+.18,z); rock.rotation.set(rand(.5),rand(Math.PI*2),rand(.5));
   rock.material=slateMat; rock.receiveShadows=true; shadowGen.addShadowCaster(rock);
-  rock.metadata={surface:'rock'}; pickables.push(rock);
+  rock.metadata={surface:'rock'}; pickables.push(rock); registerCoverMesh(rock,'rock');
  }
  for(let i=0;i<36;i++){
   const a=rand(Math.PI*2),r=rand(24,132),x=Math.cos(a)*r,z=Math.sin(a)*r,y=groundH(x,z);
@@ -381,10 +398,32 @@ function buildProps(){
   const post=BABYLON.MeshBuilder.CreateCylinder('post',{diameter:.16,height:rand(1.1,1.9),tessellation:7},scene);
   post.position.set(x,y+.65,z); post.rotation.z=rand(-.14,.14);
   post.material=postMat; post.receiveShadows=true; shadowGen.addShadowCaster(post);
-  post.metadata={surface:'wood'}; pickables.push(post);
+  post.metadata={surface:'wood'}; pickables.push(post); registerCoverMesh(post,'wood');
  }
 }
 buildProps();
+function buildRuins(){
+ const brickMat=pbr('ruinBrick',{color:'#8a6f5f',tex:brickPhoto,bump:brickNor,bumpLevel:1.25,roughness:.97,env:.22});
+ const concMat=pbr('ruinConcrete',{color:'#7d8389',tex:concrete2,bump:concrete2Nor,bumpLevel:1.1,roughness:.96,env:.25});
+ const walls=[[-24,38,7,2.6,.5],[22,20,8,3,-.7],[-12,-28,9,2.8,1.1],[36,-14,7,2.4,.2],
+  [-52,8,10,3.2,-.4],[58,38,8,2.7,.9],[-38,-62,9,3,.6],[14,72,8,2.5,-1.2],[76,-58,10,3.1,.4],[-82,52,8,2.6,-.9]];
+ walls.forEach(([x,z,w,h,r],i)=>{
+  box('brickRuin',w,h,.65,x,z,i%3?brickMat:concMat,r,null,i%3?'brick':'concrete');
+  // broken top course
+  box('brickRuinTop',w*.42,h*.34,.6,x+Math.cos(r)*w*.22,z-Math.sin(r)*w*.22,i%3?brickMat:concMat,r,groundH(x,z)+h,i%3?'brick':'concrete');
+  const capMat=pbr('ruinSnow',{color:'#c3d2dd',tex:snowTex,roughness:.97});
+  box('ruinSnowCap',w*.96,.14,.72,x,z,capMat,r,groundH(x,z)+h,'snow');
+  for(let k=0;k<5;k++){
+   const rx=x+rand(-w/2,w/2),rz=z+rand(-1.4,1.4);
+   const rub=BABYLON.MeshBuilder.CreatePolyhedron('rubble',{type:Math.floor(rand(0,4)),size:rand(.18,.42)},scene);
+   rub.position.set(rx,groundH(rx,rz)+.12,rz);rub.rotation.set(rand(3),rand(3),rand(3));
+   rub.material=i%3?brickMat:concMat;rub.receiveShadows=true;shadowGen.addShadowCaster(rub);
+   rub.isPickable=false;
+  }
+  addCollider(x,z,Math.max(1.4,w*.34));
+ });
+}
+buildRuins();
 
 /* ---------- model loading helpers ---------- */
 const containers={};
@@ -424,8 +463,7 @@ function tintCharacter(root,hex){
 }
 async function loadModels(){
  await Promise.all([
-  loadContainer('soldierRealSnow','assets/models/soldier-real-snow.glb'),
-  loadContainer('soldierRealCamo','assets/models/soldier-real-camo.glb'),
+  loadContainer('operatorFemale','assets/models/operator-female.glb'),
   loadContainer('assault','assets/models/assault.glb'),
   loadContainer('shotgun','assets/models/shotgun.glb'),
   loadContainer('sniper','assets/models/sniper.glb'),
@@ -452,7 +490,7 @@ function placeModel(key,x,z,targetH,rotY,colliderR,surface='concrete'){
     const brick=(x+z)%2===0;
     m.material.albedoTexture=brick?brickPhoto:facadeTex;
     m.material.bumpTexture=brick?brickNor:concrete2Nor;
-    m.material.albedoColor=new BABYLON.Color3(1.05,1.05,1.05);
+    m.material.albedoColor=new BABYLON.Color3(1.05,1.03,1.0);
     m.material.roughness=.92; m.material.metallic=.02;
    }else{
     m.material.albedoColor=m.material.albedoColor.scale(.78);
@@ -465,19 +503,19 @@ function placeModel(key,x,z,targetH,rotY,colliderR,surface='concrete'){
    const brick=(x+z)%2===0;
    mat.albedoTexture=brick?brickPhoto:facadeTex;
    mat.bumpTexture=brick?brickNor:concrete2Nor;
-   if(mat.albedoColor)mat.albedoColor=new BABYLON.Color3(1.08,1.08,1.08);
+   if(mat.albedoColor)mat.albedoColor=new BABYLON.Color3(1.08,1.05,1.02);
    mat.roughness=.92;mat.metallic=.02;mat.environmentIntensity=.5;
  }));
  if(colliderR)addCollider(x,z,colliderR);
  return root;
 }
 const facadeTex=(()=>{const dt=new BABYLON.DynamicTexture('facade',{width:512,height:512},scene,false);
- const c=dt.getContext();c.fillStyle='#8f979e';c.fillRect(0,0,512,512);
+ const c=dt.getContext();c.fillStyle='#6e757c';c.fillRect(0,0,512,512);
  for(let i=0;i<9000;i++){c.fillStyle=['#7d868e','#a3abb2','#6d767e'][i%3];c.globalAlpha=.14;c.fillRect(Math.random()*512,Math.random()*512,3,3)}
  c.globalAlpha=1;
  for(let r=0;r<6;r++)for(let col=0;col<5;col++){const x=28+col*96,y=26+r*80;
   c.fillStyle='#20262d';c.fillRect(x-4,y-4,60,52);
-  const lit=Math.random()<.28;c.fillStyle=lit?'#ffd9a0':'#31485c';c.fillRect(x,y,52,44);
+  const lit=Math.random()<.16;c.fillStyle=lit?'#c9a86f':'#26333f';c.fillRect(x,y,52,44);
   c.fillStyle='rgba(255,255,255,.35)';c.beginPath();c.moveTo(x,y+44);c.lineTo(x+26,y);c.lineTo(x+40,y);c.lineTo(x+14,y+44);c.fill();
   c.fillStyle='#20262d';c.fillRect(x+24,y,4,44);}
  dt.update();dt.wrapU=dt.wrapV=BABYLON.Texture.WRAP_ADDRESSMODE;return dt})();
@@ -577,7 +615,7 @@ async function buildPines(){
   parts.forEach(m=>{m.computeWorldMatrix(true);const bb=m.getBoundingInfo().boundingBox;
    minY=Math.min(minY,bb.minimumWorld.y);maxY=Math.max(maxY,bb.maximumWorld.y);
    m.parent=null;
-   eachMat(m,mat=>{if(mat.albedoColor)mat.albedoColor=new BABYLON.Color3(1.12,1.16,1.12);
+   eachMat(m,mat=>{if(mat.albedoColor)mat.albedoColor=new BABYLON.Color3(.78,.86,.80);
     mat.metallic=0;mat.roughness=.94;mat.environmentIntensity=.45;});
   });
   const h=(maxY-minY)||1;
@@ -594,7 +632,7 @@ async function buildPines(){
    pv.set(x,y-minY*sc-.1,z);
    BABYLON.Matrix.ComposeToRef(sv,q,pv,m4);
    mats.set(m4.m,placed*16);placed++;
-   addCollider(x,z,.55);
+   addCollider(x,z,.55); registerCoverCylinder(x,z,.46,y,y+targetH*.72,'wood');
   }
   const buf=mats.subarray(0,placed*16);
   parts.forEach(m=>{
@@ -616,7 +654,7 @@ function buildGrass(){
   pos.push(bx-px,0,bz-pz, bx+px,0,bz+pz, tx,h,tz);
   for(let k=0;k<3;k++)norm.push(0,1,0);
   const dry=(i%4===0);
-  col.push(.10,.22,.12,1, .10,.22,.12,1, ...(dry?[.45,.40,.24,1]:[.20,.42,.20,1]));
+  col.push(.05,.09,.06,1, .05,.09,.06,1, ...(dry?[.26,.23,.14,1]:[.09,.18,.09,1]));
   idx.push(base,base+1,base+2);
  }
  const mesh=new BABYLON.Mesh('grassTuft',scene);
@@ -634,7 +672,7 @@ function buildGrass(){
   const a=rand(Math.PI*2),r=14+Math.pow(Math.random(),.65)*138;
   const x=Math.cos(a)*r,z=Math.sin(a)*r,y=groundH(x,z);
   if(y<.3||Math.hypot(x,z)<20)continue;
-  const sc=rand(.65,1.25);
+  const sc=rand(.38,.72);
   BABYLON.Quaternion.RotationYawPitchRollToRef(rand(Math.PI*2),rand(-.12,.12),rand(-.12,.12),q);
   sv.set(sc,sc*rand(.85,1.35),sc);pv.set(x,y-.02,z);
   BABYLON.Matrix.ComposeToRef(sv,q,pv,m4);
@@ -646,8 +684,8 @@ async function buildNature(){
  await buildPines(); buildGrass();
  const species=[
   ['rock_largeA',1.7,40],['rock_largeC',2.1,30],
-  ['rock_tallB',2.6,18],['plant_bushLarge',1.45,80],['plant_bushDetailed',1.1,60],
-  ['grass_large',.6,260]
+  ['rock_tallB',2.6,18],['plant_bushLarge',.95,36],['plant_bushDetailed',.75,28],
+  ['grass_large',.42,180]
  ];
  for(const [file,targetH,count] of species){
   try{
@@ -675,7 +713,7 @@ async function buildNature(){
      const nm=(mat.name||'').toLowerCase();
      if(clone.albedoColor){
       if(nm.includes('leaf')||nm.includes('grass'))
-       clone.albedoColor=file.startsWith('rock')?new BABYLON.Color3(.16,.3,.22):new BABYLON.Color3(.08,.26,.18);
+       clone.albedoColor=file.startsWith('rock')?new BABYLON.Color3(.16,.3,.22):new BABYLON.Color3(.16,.24,.17);
       else if(nm.includes('bark')||nm.includes('wood'))
        clone.albedoColor=new BABYLON.Color3(.3,.19,.11);
       else if(nm.includes('dirt'))
@@ -704,7 +742,7 @@ async function buildNature(){
     BABYLON.Matrix.ComposeToRef(s,q,p,m4);
     mats.set(m4.m,placed*16); placed++;
     if(file.startsWith('tree')&&placed%2===0)addCollider(x,z,.55);
-    if(file.startsWith('rock'))addCollider(x,z,targetH*.42);
+    if(file.startsWith('rock')){addCollider(x,z,targetH*.42);registerCoverCylinder(x,z,targetH*.5,y,y+targetH*1.15,'rock')}
    }
    const buf=mats.subarray(0,placed*16);
    parts.forEach(m=>{
@@ -811,118 +849,256 @@ function buildSnow(){
 /* ---------- characters ---------- */
 const BOT_NAMES=['Vex','Nova','Koda','Rhea','Onyx','Mira','Juno','Sable','Echo','Frost','Wren','Atlas','Ivy','Rune','Sol','Nox','Vale','Orin','Lux','Hale','Bryn','Cato','Zed'];
 const BOT_ACCENTS=['#e8483f','#f2b705','#19b8d8','#b45ce0','#37d67a','#ff7a1a','#e04a9a','#4a7de0'];
-const SOLDIERS=['soldierRealCamo','soldierRealSnow'];
-const BOT_TINTS=['#ffffff','#b9d2ff','#ffd9b0','#c9ffd9','#ffb9c9','#e6d4ff'];
-function makeCharacter(name,accent,isPlayer=false,variant='soldierRealSnow'){
- const {root,animationGroups,skeletons}=instantiate(variant,name);
- const n=normalizeHeight(root,1.86);
- root.getChildMeshes().forEach(m=>{
+const SOLDIERS=['operatorFemale'];
+const BOT_TINTS=['#ffffff','#d8e2ea','#e8d9bd','#cfe0cf','#e3d3d8','#d5dbe8'];
+const allCharacters=[];
+let characterSeq=0;
+function makeCharacter(name,accent,isPlayer=false,variant='operatorFemale'){
+ const {root:modelRoot,animationGroups,skeletons}=instantiate(variant,name);
+ const root=new BABYLON.TransformNode(name+'_root',scene);
+ modelRoot.parent=root;
+ const n=normalizeHeight(modelRoot,isPlayer?1.82:1.86);
+ modelRoot.computeWorldMatrix(true);
+ const bb=modelRoot.getHierarchyBoundingVectors(true);
+ modelRoot.position.y-=bb.min.y;
+ let bodyMesh=null;
+ const tintHex=isPlayer?'#ffffff':BOT_TINTS[characterSeq++%BOT_TINTS.length];
+ const tint=BABYLON.Color3.FromHexString(tintHex);
+ modelRoot.getChildMeshes().forEach(m=>{
+  if(m.skeleton)bodyMesh=m;
   m.receiveShadows=true; shadowGen.addShadowCaster(m);
   eachMat(m,mat=>{
-   // realistic Mint soldier: baked PBR maps stay; bots get a subtle team tint
-   const tint=isPlayer?'#7d8ea3':BOT_TINTS[(name.charCodeAt(3)||0)%BOT_TINTS.length];
-   if(mat.albedoColor)mat.albedoColor=BABYLON.Color3.FromHexString(tint);
-   mat.metallic=0;mat.environmentIntensity=.32;mat.roughness=.86;
+   // photographic PBR from the CC0 operator; subtle uniform tint per bot
+   if(mat.albedoColor)mat.albedoColor=tint.clone();
+   mat.metallic=0;mat.environmentIntensity=.34;mat.roughness=.92;
    if(mat.emissiveColor)mat.emissiveColor=new BABYLON.Color3(0,0,0);
    if('emissiveIntensity' in mat)mat.emissiveIntensity=0;
   });
-  if(m.name.includes('NurbsPath'))m.isVisible=false;
   m.isPickable=false;
  });
- // realistic model already wears vest/backpack/helmet: one smooth accent
- // back panel (rounded capsule) so player/bots read by colour from behind
- const inv=1/(root.scaling.x||1);
- const kit=new BABYLON.TransformNode(name+'_kit',scene);
- kit.parent=root; kit.scaling.set(inv,inv,inv);
- accent=isPlayer?'#ff7a1a':(accent||'#e8483f');
- const packMat=pbr(name+'_pack',{color:accent,bump:fabricNor,bumpLevel:.35,roughness:.9});
- const panel=BABYLON.MeshBuilder.CreateCapsule('accentPanel',{radius:.13,height:.42,capSubdivisions:6,tessellation:14},scene);
- panel.scaling.set(1.15,1,.42); panel.position.set(0,1.28,-.335); panel.material=packMat;
- panel.isPickable=false; panel.receiveShadows=true; shadowGen.addShadowCaster(panel); panel.parent=kit;
- const stripe=BABYLON.MeshBuilder.CreateCapsule('accentStripe',{radius:.045,height:.3,capSubdivisions:4,tessellation:10},scene);
- stripe.rotation.z=Math.PI/2; stripe.position.set(0,1.52,-.345);
- stripe.material=pbr(name+'_stripe',{color:'#f4f7fa',roughness:.6});
- stripe.isPickable=false; stripe.parent=kit;
  const anims={};
  animationGroups.forEach(g=>{
-  const key=g.name.split('|').pop();
+  const key=g.name.split('|').pop().toLowerCase();
   if(!anims[key])anims[key]=g;
   g.stop();
+  g.enableBlending=true; g.blendingSpeed=.12;
  });
- // hitbox capsule for shooting
- const hit=BABYLON.MeshBuilder.CreateCapsule(name+'_hit',{radius:.42,height:1.82},scene);
+ const skeleton=skeletons?.[0]||bodyMesh?.skeleton||null;
+ const nodes={};
+ modelRoot.getDescendants(false).forEach(nd=>{nodes[nd.name.replace(name+'_','')]=nd});
+ const armNodes={
+  R:[nodes['RightArm'],nodes['RightForeArm'],nodes['RightHand']],
+  L:[nodes['LeftArm'],nodes['LeftForeArm'],nodes['LeftHand']]};
+ // hitbox capsule for shooting (the ONLY character part bullets can hit)
+ const hit=BABYLON.MeshBuilder.CreateCapsule(name+'_hit',{radius:.38,height:1.82},scene);
  hit.isVisible=false; hit.isPickable=true; hit.parent=root;
- hit.position.y=.91/(n.scale||1)* (n.scale||1); hit.position.y=.91;
- // root may be scaled; counter-scale hitbox so world size stays human
- const rs=root.scaling.x||1; hit.scaling.set(1/rs,1/rs,1/rs); hit.position.y=.91/rs;
- return {root,anims,hit,scale:n.scale,currentAnim:null};
+ hit.position.y=.91;
+ // Model local frame: forward = +Z, anatomical right = +X.
+ // Grip/pole targets live in wrapper metres so IK is scale independent.
+ const mkTarget=(nm,x,y,z)=>{const t=new BABYLON.TransformNode(nm,scene);
+  t.parent=root; t.position.set(x,y,z); return t};
+ const ch={root,modelRoot,anims,hit,scale:n.scale,currentAnim:null,bodyMesh,skeleton,armNodes,isPlayer,
+  aimBlend:isPlayer?.88:.72,aimPitch:0,recoilPulse:0,hitPulse:0,leanX:0,leanZ:0,moveSpeed:0,
+  gripR:mkTarget(name+'_gripR',.17,1.30,.10),gripL:mkTarget(name+'_gripL',.17,1.30,.38),
+  poleR:mkTarget(name+'_poleR',.58,.76,-.38),poleL:mkTarget(name+'_poleL',-.48,.74,-.28),
+  nik:{R:{p:[0,0,0,0,0,0]},L:{p:[0,0,0,0,0,0]}},
+  weaponMesh:null,weaponId:null,dead:false,deadFall:0,yaw:0,faceYaw:0};
+ allCharacters.push(ch);
+ return ch;
 }
-const ANIM_MAP={Run:['Walk',1.95],Death:['Defeat',1],Attacking_Idle:['Shoot_OneHanded',1.6]};
+const ANIM_MAP={Walk:['walk',1],Run:['run',1],Idle:['walk',.16],
+ Attacking_Idle:['walk',.16],RecieveHit:['walk',.16],Death:['walk',.16]};
 function playAnim(ch,key,loop=true,speed=1){
- if(ch.currentAnim===key)return;
- if(!ch.anims[key]&&ANIM_MAP[key]){speed*=ANIM_MAP[key][1];key=ANIM_MAP[key][0]}
- const g=ch.anims[key]||ch.anims['Idle'];
+ const mapped=ANIM_MAP[key]||['walk',1];
+ const clip=mapped[0],mult=mapped[1];
+ if(ch.currentAnim===key){
+  ch.anims[clip]?.setSpeedRatioForAllAnimatables?.(speed*mult);
+  return;
+ }
+ const g=ch.anims[clip]||ch.anims['walk'];
  if(!g)return;
- Object.values(ch.anims).forEach(a=>{if(a!==g&&a.isPlaying)a.stop()});
- g.start(loop,speed); ch.currentAnim=key;
+ Object.values(ch.anims).forEach(a=>{if(a!==g&&a.isPlaying)a.setWeightForAllAnimatables?.(.3)});
+ g.start(true,speed*mult);
+ g.setWeightForAllAnimatables?.(1);
+ ch.currentAnim=key;
 }
+/* Numeric two-bone IK: optimise local Euler deltas on upper/forearm so the
+   hand lands on the grip and elbow on the analytic pole position. Works
+   despite the mirrored glTF root where Babylon BoneIKController explodes.
+   Must run onBeforeCameraRender: earlier hooks are overwritten by the
+   animation evaluation that happens during scene.render(). */
+function desiredElbow(S,T,P,L1,L2){
+ let dir=T.subtract(S);const d=Math.max(.05,Math.min(dir.length(),(L1+L2)*.995));dir.normalize();
+ const a=(L1*L1-L2*L2+d*d)/(2*d),h=Math.sqrt(Math.max(0,L1*L1-a*a));
+ const base=S.add(dir.scale(a));
+ let pd=P.subtract(base);pd.subtractInPlace(dir.scale(BABYLON.Vector3.Dot(pd,dir)));
+ if(pd.lengthSquared()<1e-6)pd=new BABYLON.Vector3(0,-1,0);
+ pd.normalize();
+ return {elbow:base.add(pd.scale(h)),hand:S.add(dir.scale(d))};
+}
+function solveArmNumeric(ch,side,targetNode,poleNode,amount,iters){
+ const [upper,fore,hand]=ch.armNodes[side];if(!upper||!fore||!hand)return;
+ const st=ch.nik[side];
+ const baseU=upper.rotationQuaternion?upper.rotationQuaternion.clone():BABYLON.Quaternion.Identity();
+ const baseF=fore.rotationQuaternion?fore.rotationQuaternion.clone():BABYLON.Quaternion.Identity();
+ upper.computeWorldMatrix(true);fore.computeWorldMatrix(true);hand.computeWorldMatrix(true);
+ targetNode.computeWorldMatrix(true);poleNode.computeWorldMatrix(true);
+ const S=upper.getAbsolutePosition().clone();
+ const E0=fore.getAbsolutePosition().clone(),H0=hand.getAbsolutePosition().clone();
+ const L1=BABYLON.Vector3.Distance(S,E0),L2=BABYLON.Vector3.Distance(E0,H0);
+ const want=desiredElbow(S,targetNode.getAbsolutePosition().clone(),
+  poleNode.getAbsolutePosition().clone(),L1,L2);
+ const targetH=BABYLON.Vector3.Lerp(H0,want.hand,amount);
+ const targetE=BABYLON.Vector3.Lerp(E0,want.elbow,amount);
+ const apply=p=>{
+  upper.rotationQuaternion=baseU.multiply(BABYLON.Quaternion.RotationYawPitchRoll(p[1],p[0],p[2]));
+  fore.rotationQuaternion=baseF.multiply(BABYLON.Quaternion.RotationYawPitchRoll(p[4],p[3],p[5]));
+  hand.computeWorldMatrix(true);fore.computeWorldMatrix(true);
+ };
+ const residual=p=>{
+  apply(p);
+  const h=hand.getAbsolutePosition(),e=fore.getAbsolutePosition();
+  return [h.x-targetH.x,h.y-targetH.y,h.z-targetH.z,
+          (e.x-targetE.x)*.8,(e.y-targetE.y)*.8,(e.z-targetE.z)*.8];
+ };
+ let p=st.p.slice();
+ for(let it=0;it<iters;it++){
+  const r=residual(p);
+  if(Math.hypot(r[0],r[1],r[2])<.004&&it>0)break;
+  const J=[],eps=.012;
+  for(let j=0;j<6;j++){
+   const pp=p.slice();pp[j]+=eps;
+   const rr=residual(pp);
+   J.push(rr.map((v,i)=>(v-r[i])/eps));
+  }
+  const A=[],b=[];
+  for(let i=0;i<6;i++){A.push([]);let bi=0;
+   for(let k=0;k<6;k++){let sm=0;for(let m=0;m<6;m++)sm+=J[i][m]*J[k][m];A[i].push(sm+(i===k?.02:0))}
+   for(let m=0;m<6;m++)bi-=J[i][m]*r[m];b.push(bi);}
+  for(let i=0;i<6;i++){
+   let piv=i;for(let k=i+1;k<6;k++)if(Math.abs(A[k][i])>Math.abs(A[piv][i]))piv=k;
+   [A[i],A[piv]]=[A[piv],A[i]];[b[i],b[piv]]=[b[piv],b[i]];
+   const d0=A[i][i]||1e-9;
+   for(let k=i+1;k<6;k++){const f=A[k][i]/d0;for(let m=i;m<6;m++)A[k][m]-=f*A[i][m];b[k]-=f*b[i]}
+  }
+  const d=[0,0,0,0,0,0];
+  for(let i=5;i>=0;i--){let sm=b[i];for(let m=i+1;m<6;m++)sm-=A[i][m]*d[m];d[i]=sm/(A[i][i]||1e-9)}
+  const dn=Math.hypot(...d),sc=dn>.35?.35/dn:1;
+  p=p.map((v,i)=>v+d[i]*sc);
+ }
+ st.p=p;apply(p);
+}
+/* Weapon holder in metres at the right shoulder; model scaled inside it.
+   Grip points feed the two-hand IK, so hands, stock and barrel stay welded. */
+const WEAPON_POSE={
+ assault:{len:.92,x:.17,y:1.40,z:.26,gripR:[0,-.10,-.16],gripL:[0,-.10,.12],muzzle:[0,.015,.52]},
+ shotgun:{len:.98,x:.17,y:1.40,z:.27,gripR:[0,-.10,-.17],gripL:[0,-.10,.14],muzzle:[0,.015,.55]},
+ sniper:{len:1.24,x:.17,y:1.41,z:.34,gripR:[0,-.10,-.22],gripL:[0,-.10,.16],muzzle:[0,.02,.68]},
+ pistol:{len:.25,x:.16,y:1.36,z:.30,gripR:[0,-.07,-.06],gripL:[0,-.075,.02],muzzle:[0,.02,.18]}
+};
 function attachWeapon(ch,weaponId){
  if(ch.weaponMesh){ch.weaponMesh.dispose();ch.weaponMesh=null}
+ const pose=WEAPON_POSE[weaponId]||WEAPON_POSE.assault;
+ const holder=new BABYLON.TransformNode('wpnHolder_'+weaponId,scene);
+ holder.parent=ch.root;
+ holder.position.set(pose.x,pose.y,pose.z);
  const {root}=instantiate(weaponId,'wpn_'+weaponId);
- const targetLen={assault:1.12,shotgun:1.15,sniper:1.5,pistol:.42}[weaponId]||1.05;
+ root.parent=holder;
  root.computeWorldMatrix(true);
- let bb=root.getHierarchyBoundingVectors(true);
+ const bb=root.getHierarchyBoundingVectors(true);
  const len=Math.max(bb.max.x-bb.min.x,bb.max.y-bb.min.y,bb.max.z-bb.min.z)||1;
- root.scaling.scaleInPlace(targetLen/len*1.3);
+ root.scaling.scaleInPlace(pose.len/len);
+ root.rotationQuaternion=null;
+ root.rotation.set(0,Math.PI/2,0); // model length -> holder +Z (forward)
+ // centre the model bbox on the holder so grips/muzzle maths line up
+ root.computeWorldMatrix(true);
+ const bb2=root.getHierarchyBoundingVectors(true);
+ const ctr=bb2.min.add(bb2.max).scale(.5);
+ holder.computeWorldMatrix(true);
+ const ctrLocal=BABYLON.Vector3.TransformCoordinates(ctr,
+  BABYLON.Matrix.Invert(holder.getWorldMatrix()));
+ root.position.subtractInPlace(ctrLocal);
  root.getChildMeshes().forEach(m=>{m.isPickable=false;shadowGen.addShadowCaster(m);
   if(m.material&&m.material.albedoColor){
    m.material=m.material.clone(m.name+'_gun');
-   m.material.albedoColor=m.material.albedoColor.scale(.38);
-   m.material.albedoTexture=metalPhoto;m.material.bumpTexture=metalNor;
-   m.material.metallicRoughnessTexture=metalRough;
-   m.material.metallic=.78;m.material.roughness=.55;m.material.environmentIntensity=.75;
+   m.material.albedoColor=new BABYLON.Color3(.10,.11,.12);
+   m.material.bumpTexture=metalNor;
+   m.material.metallic=.72;m.material.roughness=.48;m.material.environmentIntensity=.8;
    if(m.material.emissiveColor)m.material.emissiveColor=new BABYLON.Color3(0,0,0);
-  }else m.material=pbr('gunmetal',{color:'#1c232b',metallic:.6,roughness:.4});});
- // parent to body root: barrel along local +Z, clear of torso, readable silhouette
- root.parent=ch.root;
- const inv=1/(ch.root.scaling.x||1);
- root.scaling.scaleInPlace(inv);
- root.position.set(.26,1.38,.42); root.rotation.x=-.04;
- // optic + suppressor + foregrip attachments (procedural, metal/polymer)
- const att=new BABYLON.TransformNode('wpnAtt',scene); att.parent=root;
- const attMat=pbr('wpnAttMat',{color:'#39424b',tex:metalPhoto,bump:metalNor,metallic:.7,roughness:.6,env:.7});
- const glassMat=pbr('opticGlass',{color:'#7fd0f5',emissive:'#2e7ea8',emissiveI:.7,roughness:.1,metallic:.2,env:1});
- const optic=BABYLON.MeshBuilder.CreateCylinder('optic',{diameter:.09,height:.22,tessellation:14},scene);
- optic.rotation.x=Math.PI/2; optic.position.set(0,.16,.05); optic.material=attMat; optic.isPickable=false; optic.parent=att;
- const lens=BABYLON.MeshBuilder.CreateCylinder('opticLens',{diameter:.07,height:.02,tessellation:14},scene);
- lens.rotation.x=Math.PI/2; lens.position.set(0,.16,-.07); lens.material=glassMat; lens.isPickable=false; lens.parent=att;
- const supp=BABYLON.MeshBuilder.CreateCylinder('suppressor',{diameter:.075,height:.3,tessellation:14},scene);
- supp.rotation.x=Math.PI/2; supp.position.set(0,.02,.62); supp.material=attMat; supp.isPickable=false; supp.parent=att;
- const gloveMat=pbr('gloveMat',{color:'#242b26',tex:fabricPhoto,bump:fabricNor,roughness:.95});
- const gloveF=BABYLON.MeshBuilder.CreateSphere('gloveF',{diameter:.15,segments:12},scene);
- gloveF.scaling.set(.85,.7,1.25); gloveF.position.set(0,-.17,.34); gloveF.material=gloveMat; gloveF.isPickable=false; gloveF.parent=att;
- const gloveR=BABYLON.MeshBuilder.CreateSphere('gloveR',{diameter:.15,segments:12},scene);
- gloveR.scaling.set(.85,.75,1.2); gloveR.position.set(0,-.15,-.22); gloveR.material=gloveMat; gloveR.isPickable=false; gloveR.parent=att;
- const grip=BABYLON.MeshBuilder.CreateBox('foregrip',{width:.06,height:.18,depth:.09},scene);
- grip.position.set(0,-.14,.34); grip.rotation.x=.3; grip.material=attMat; grip.isPickable=false; grip.parent=att;
- root.rotationQuaternion=null;
- root.rotation.set(0,Math.PI/2,0);
- ch.weaponBasePos=root.position.clone();
- ch.weaponMesh=root;
+  }else m.material=pbr('gunmetal',{color:'#232a31',metallic:.7,roughness:.45});});
+ // attachments in real metres: optic, suppressor, foregrip, magazine, rail
+ const att=new BABYLON.TransformNode('wpnAtt',scene); att.parent=holder;
+ const attMat=pbr('wpnAttMat',{color:'#2b333b',bump:metalNor,metallic:.72,roughness:.52,env:.8});
+ const polyMat=pbr('wpnPoly',{color:'#1d2126',bump:fabricNor,bumpLevel:.25,roughness:.82,metallic:.08});
+ const glassMat=pbr('opticGlass',{color:'#9fd4ee',emissive:'#2e7ea8',emissiveI:.55,roughness:.08,metallic:.25,env:1.1});
+ const add=(mesh,x,y,z,rx=0)=>{mesh.position.set(x,y,z);mesh.rotation.x=rx;
+  mesh.isPickable=false;shadowGen.addShadowCaster(mesh);mesh.parent=att;return mesh};
+ if(weaponId!=='pistol'){
+  add(BABYLON.MeshBuilder.CreateCylinder('optic',{diameter:.052,height:.17,tessellation:16},scene),0,.085,-.08,Math.PI/2).material=attMat;
+  add(BABYLON.MeshBuilder.CreateCylinder('opticLens',{diameter:.042,height:.012,tessellation:16},scene),0,.085,.005,Math.PI/2).material=glassMat;
+  add(BABYLON.MeshBuilder.CreateBox('opticMount',{width:.035,height:.05,depth:.09},scene),0,.045,-.08).material=attMat;
+  add(BABYLON.MeshBuilder.CreateCylinder('suppressor',{diameter:.045,height:.24,tessellation:16},scene),0,.015,pose.muzzle[2]-.10,Math.PI/2).material=attMat;
+  const fg=add(BABYLON.MeshBuilder.CreateBox('foregrip',{width:.038,height:.13,depth:.055},scene),0,-.085,pose.gripL[2]);
+  fg.rotation.x=.22; fg.material=polyMat;
+  const mag=add(BABYLON.MeshBuilder.CreateBox('magazine',{width:.042,height:.20,depth:.075},scene),0,-.13,-.05);
+  mag.rotation.x=.28; mag.material=polyMat;
+  add(BABYLON.MeshBuilder.CreateBox('rail',{width:.032,height:.022,depth:.52},scene),0,.052,.04).material=attMat;
+  const stock=add(BABYLON.MeshBuilder.CreateBox('stock',{width:.045,height:.11,depth:.24},scene),0,-.015,-.34);
+  stock.rotation.x=-.10; stock.material=polyMat;
+ }else{
+  add(BABYLON.MeshBuilder.CreateBox('pistolSight',{width:.02,height:.035,depth:.05},scene),0,.055,.06).material=attMat;
+  add(BABYLON.MeshBuilder.CreateCylinder('pistolSuppressor',{diameter:.036,height:.13,tessellation:14},scene),0,.02,.16,Math.PI/2).material=attMat;
+ }
+ ch.weaponMesh=holder;
  ch.weaponId=weaponId;
- return root;
+ ch.weaponPose=pose;
+ updateWeaponPose(ch,0);
+ return holder;
+}
+/* Aim/low-ready blend + recoil kick; grip IK targets track the weapon. */
+function updateWeaponPose(ch,dt){
+ if(!ch.weaponMesh||!ch.weaponPose)return;
+ const pose=ch.weaponPose;
+ const a=clamp(ch.aimBlend,0,1);
+ const y=lerp(1.22,pose.y,a),z=lerp(pose.z-.07,pose.z,a)-ch.recoilPulse*.055;
+ const x=lerp(.15,pose.x,a);
+ ch.weaponMesh.position.set(x,y,z);
+ ch.weaponMesh.rotationQuaternion=null;
+ ch.weaponMesh.rotation.set(lerp(.34,-ch.aimPitch,a)-ch.recoilPulse*.16,0,0);
+ const rot=ch.weaponMesh.rotation.x,cos=Math.cos(rot),sin=Math.sin(rot);
+ const place=(target,g)=>{
+  const gy=g[1]*cos-g[2]*sin,gz=g[1]*sin+g[2]*cos;
+  target.position.set(x,y+gy,z+gz);
+ };
+ place(ch.gripR,pose.gripR); place(ch.gripL,pose.gripL);
 }
 function muzzleWorld(ch){
- if(ch.weaponMesh){
+ if(ch.weaponMesh&&ch.weaponPose){
   ch.weaponMesh.computeWorldMatrix(true);
-  const bb=ch.weaponMesh.getHierarchyBoundingVectors(true);
-  const c=bb.min.add(bb.max).scale(.5);
-  const fwd=new BABYLON.Vector3(Math.sin(ch.yaw||0),0,Math.cos(ch.yaw||0));
-  return c.add(fwd.scale(.45)).add(V3(0,.05,0));
+  return BABYLON.Vector3.TransformCoordinates(
+   V3(...ch.weaponPose.muzzle),ch.weaponMesh.getWorldMatrix());
  }
  return ch.root.position.add(V3(0,1.45,0));
 }
-
+/* Per-frame motion polish: IK after animation, recoil decay, body lean. */
+let ikFrame=0;
+scene.onBeforeCameraRenderObservable.add(()=>{
+ ikFrame++;
+ for(const ch of allCharacters){
+  if(!ch.isPlayer&&ikFrame%2===0&&
+     BABYLON.Vector3.Distance(ch.root.position,camera.position)>55)continue;
+  if(ch.root.isDisposed?.())continue;
+  ch.recoilPulse*=0.82;
+  ch.hitPulse*=0.86;
+  updateWeaponPose(ch,0);
+  const amount=ch.dead?Math.max(0,ch.aimBlend-ch.deadFall):clamp(ch.aimBlend,0,1);
+  const iters=ch.isPlayer?6:4;
+  try{
+   solveArmNumeric(ch,'R',ch.gripR,ch.poleR,amount,iters);
+   solveArmNumeric(ch,'L',ch.gripL,ch.poleL,amount,iters);
+  }catch(e){}
+ }
+});
 /* ---------- game state ---------- */
 const G={
  state:'menu',mode:settings.mode,diff:settings.diff,time:0,
@@ -972,7 +1148,7 @@ function makeBot(i){
   alive:true,team,weapon,yaw:rand(Math.PI*2),state:'roam',targetPos:spawnPoint(20,120),
   reactAt:0,lastShot:0,strafeDir:1,strafeAt:0,coverPos:null,hitFlash:0,label:null,respawnAt:0};
  ch.hit.metadata={bot};
- ch.yaw=bot.yaw;
+ ch.yaw=bot.yaw; ch.faceYaw=bot.yaw; ch.root.rotation.y=ch.faceYaw;
  const label=document.createElement('div');
  label.className='botlabel';
  label.innerHTML=`<span>${bot.name}</span><div class="hpwrap"><div class="hpfill" style="width:100%"></div></div>`;
@@ -980,7 +1156,7 @@ function makeBot(i){
  return bot;
 }
 function makePlayer(){
- const ch=makeCharacter('player','#ff7a1a',true,'soldierRealSnow');
+ const ch=makeCharacter('player','#ff7a1a',true,'operatorFemale');
  const pos=V3(-34,0,48); pos.y=groundH(pos.x,pos.z);
  ch.root.position.copyFrom(pos);
  attachWeapon(ch,WEAPONS[G.weaponIdx].id);
@@ -1016,7 +1192,7 @@ function spawnLoot(){
   if(mesh.isPickable!==undefined)mesh.isPickable=false;
   const beam=BABYLON.MeshBuilder.CreateCylinder('beam',{diameter:.16,height:5},scene);
   beam.position.copyFrom(pos).y+=2.5;
-  beam.material=pbr('beamMat',{color:'#bfe6ff',emissive:'#5db9e8',emissiveI:.75,alpha:.2});
+  beam.material=pbr('beamMat',{color:'#bfe6ff',emissive:'#5db9e8',emissiveI:.35,alpha:.10});
   beam.isPickable=false;
   G.loot.push({kind,weapon:lootWeapon,mesh,beam,pos:pos.clone(),taken:false,phase:rand(6)});
  }
@@ -1044,18 +1220,58 @@ function buildStorm(){
 buildStorm();
 
 /* ---------- combat (fps-shooter skill) ---------- */
-function raycastShot(origin,dir,maxDist,ignoreBot=null){
+/* Nearest-hit ballistic ray: analytic cover (walls/trees/rocks/buildings/
+   cars) competes with character hitboxes by distance. Whatever is closest
+   stops the bullet — cover in front means zero damage behind it. */
+function rayCoverHit(origin,dir,maxDist){
+ let best=null;
+ for(const b of coverBoxes){
+  let tmin=0,tmax=maxDist,ok=true;
+  for(const ax of ['x','y','z']){
+   const o=origin[ax],d=dir[ax];
+   if(Math.abs(d)<1e-8){if(o<b.min[ax]||o>b.max[ax]){ok=false;break}}
+   else{
+    let t1=(b.min[ax]-o)/d,t2=(b.max[ax]-o)/d;
+    if(t1>t2)[t1,t2]=[t2,t1];
+    tmin=Math.max(tmin,t1);tmax=Math.min(tmax,t2);
+    if(tmin>tmax){ok=false;break}
+   }
+  }
+  if(ok&&tmin>0.05&&(!best||tmin<best.distance))
+   best={distance:tmin,surface:b.surface,point:origin.add(dir.scale(tmin))};
+ }
+ for(const c of coverCylinders){
+  const ox=origin.x-c.x,oz=origin.z-c.z;
+  const a=dir.x*dir.x+dir.z*dir.z; if(a<1e-8)continue;
+  const bq=2*(ox*dir.x+oz*dir.z),cq=ox*ox+oz*oz-c.r*c.r;
+  const disc=bq*bq-4*a*cq; if(disc<0)continue;
+  const t=(-bq-Math.sqrt(disc))/(2*a);
+  if(t<=0.05||t>maxDist)continue;
+  const y=origin.y+dir.y*t;
+  if(y<c.y0||y>c.y1)continue;
+  if(!best||t<best.distance)
+   best={distance:t,surface:c.surface,point:origin.add(dir.scale(t))};
+ }
+ return best;
+}
+function raycastShot(origin,dir,maxDist,ignoreBot=null,opts={}){
  const ray=new BABYLON.Ray(origin,dir,maxDist);
  const hit=scene.pickWithRay(ray,m=>{
   if(!m.isPickable)return false;
   if(ignoreBot&&m.metadata?.bot===ignoreBot)return false;
-  if(m.metadata?.playerHit)return false;
-  return true;
+  if(m.metadata?.playerHit&&!opts.includePlayer)return false;
+  if(opts.coverOnly&&(m.metadata?.bot||m.metadata?.playerHit))return false;
+  return !!(m.metadata?.bot||m.metadata?.playerHit);
  });
+ const cover=rayCoverHit(origin,dir,maxDist);
+ if(cover&&(!hit?.hit||cover.distance<hit.distance)){
+  return {hit:true,distance:cover.distance,pickedPoint:cover.point,cover:true,
+   pickedMesh:{metadata:{surface:cover.surface}}};
+ }
  return hit;
 }
 function surfaceColor(s){
- return {snow:'#ffffff',rock:'#8b96a1',metal:'#ffb35c',concrete:'#cfd6db',wood:'#a97c50',asphalt:'#5a626b',flesh:'#ff6b6b'}[s]||'#e8f2f8';
+ return {snow:'#e8f2f8',rock:'#8b96a1',metal:'#ffb35c',concrete:'#c8cdd2',brick:'#b98a6d',wood:'#a97c50',asphalt:'#5a626b',flesh:'#ff6b6b'}[s]||'#e8f2f8';
 }
 function damageNumber(worldPos,amount,crit){
  const el=document.createElement('div');
@@ -1093,7 +1309,7 @@ function damageBot(bot,amount,crit,byPlayer=true){
  if(!bot.alive)return;
  let rest=amount;
  if(bot.shield>0){const a=Math.min(bot.shield,rest);bot.shield-=a;rest-=a}
- bot.hp-=rest; bot.hitFlash=.18;
+ bot.hp-=rest; bot.hitFlash=.18; bot.ch.hitPulse=1;
  playAnim(bot.ch,'RecieveHit',false,1.4);
  setTimeout(()=>{if(bot.alive)bot.ch.currentAnim=null},320);
  // flinch knockback away from player
@@ -1101,6 +1317,7 @@ function damageBot(bot,amount,crit,byPlayer=true){
  if(away.lengthSquared()>.01)bot.ch.root.position.addInPlace(away.normalize().scale(.22));
  if(bot.hp<=0){
   bot.alive=false;
+  bot.ch.dead=true; bot.ch.deadFall=0;
   playAnim(bot.ch,'Death',false,1);
   bot.label.style.display='none';
   burst(bot.ch.root.position.add(V3(0,1,0)),'#bfe9ff',26,6,.8,.18);
@@ -1157,7 +1374,8 @@ function tryFire(now){
   if(hit?.hit){
    const bot=hit.pickedMesh.metadata?.bot;
    const surf=bot?'flesh':(hit.pickedMesh.metadata?.surface||'snow');
-   burst(end,surfaceColor(surf),bot?16:12,bot?4:5,.5,.13);
+   burst(end,surfaceColor(surf),bot?16:18,bot?4:5.5,.55,.14);
+   if(hit.cover)burst(end,'#d8dee4',8,2.4,.7,.2,-3);
    if(bot&&bot.alive&&!(G.mode==='team'&&bot.team==='ally')){
     const dist=camPos.subtract(bot.ch.root.position).length();
     const fall=clamp(1-Math.max(0,dist-28)/160,.45,1);
@@ -1176,7 +1394,7 @@ function tryFire(now){
  setTimeout(()=>fl.dispose(),45);
  const right=V3(Math.cos(G.yaw),0,-Math.sin(G.yaw));
  ejectShell(muzzle,right);
- G.recoil=Math.min(.09,G.recoil+w.recoil);
+ G.recoil=Math.min(.09,G.recoil+w.recoil); G.player.ch.recoilPulse=Math.min(1,G.player.ch.recoilPulse+w.kick*.55);
  G.spreadHeat=Math.min(1,G.spreadHeat+.16*w.kick);
  G.trauma=Math.min(1,G.trauma+.1*w.kick);
  playAnim(G.player.ch,'Attacking_Idle',true,2.2);
@@ -1213,44 +1431,46 @@ function botShoot(bot){
   :target.ch.root.position.add(V3(0,1.25,0));
  const dist=from.subtract(targetPos).length();
  const acc=diff().accuracy*(bot.weapon.id==='sniper'?1.3:1);
- const err=(1-acc)*.14;
+ const err=(1-acc)*.055;
  const dir=targetPos.subtract(from).normalize();
  dir.x+=rand(-err,err);dir.y+=rand(-err,err)*.7;dir.z+=rand(-err,err);
  dir.normalize();
- const hit=raycastShot(from,dir,bot.weapon.range,bot);
+ const hit=raycastShot(from,dir,bot.weapon.range,bot,{includePlayer:true});
  const end=hit?.hit?hit.pickedPoint:from.add(dir.scale(bot.weapon.range));
  tracer(from,end,'#ff7a5c');
  burst(from,'#ffd98a',5,2,.14,.17,0);
  AudioSys.shot(bot.weapon.id,dist);
  if(hit?.hit){
-  burst(end,surfaceColor(hit.pickedMesh.metadata?.surface||'snow'),10,4.5,.45,.12);
+  const surf=hit.pickedMesh.metadata?.surface||'snow';
+  burst(end,surfaceColor(surf),hit.cover?18:12,5,.55,.14);
+  if(hit.cover)burst(end,'#d8dee4',8,2.4,.7,.2,-3);
   const hitBot=hit.pickedMesh.metadata?.bot;
-  if(target===G.player){
-   // direct hit test: ray passed near player capsule
-   const pp=G.player.ch.root.position.add(V3(0,1,0));
-   const toP=pp.subtract(from);
-   const proj=BABYLON.Vector3.Dot(toP,dir);
-   const closest=from.add(dir.scale(proj));
-   if(proj>0&&closest.subtract(pp).length()<.62&&(!hitBot||hit.distance>proj-1)){
-    hurtPlayer(diff().damage*rand(.8,1.25),bot.name);
-   }
+  if(target===G.player&&hit.pickedMesh.metadata?.playerHit){
+   hurtPlayer(diff().damage*rand(.8,1.25),bot.name);
   }else if(hitBot===target){
    damageBot(target,diff().damage*2.2,false,false);
   }
  }
- playAnim(bot.ch,'Attacking_Idle',true,2);
+ bot.ch.recoilPulse=Math.min(1,bot.ch.recoilPulse+.5);
 }
 /* ---------- bot AI (game-ai: perceive -> decide -> steer, FSM) ---------- */
 function lineOfSight(a,b){
  const dir=b.subtract(a); const dist=dir.length();
- const hit=raycastShot(a,dir.normalize(),dist);
- return !hit?.hit||hit.distance>dist-1.2;
+ const hit=raycastShot(a,dir.normalize(),dist,null,{coverOnly:true});
+ return !hit?.hit||hit.distance>dist-.45;
 }
 function updateBot(bot,dt){
  if(!bot.alive){
+  // procedural death fall: heavy tip-over, weapon arm relaxes via IK amount
+  bot.ch.deadFall=Math.min(1,bot.ch.deadFall+dt*1.6);
+  const f=bot.ch.deadFall, ease=1-Math.pow(1-f,3);
+  bot.ch.root.rotationQuaternion=BABYLON.Quaternion.RotationYawPitchRoll(
+   bot.ch.faceYaw,ease*Math.PI/2*.92,0);
   if(G.mode==='team'&&G.time>=bot.respawnAt&&G.state==='playing'){
    bot.alive=true;bot.hp=bot.maxHp;bot.shield=30;
+   bot.ch.dead=false;bot.ch.deadFall=0;
    bot.ch.root.position.copyFrom(spawnPoint(35,90));
+   bot.ch.root.rotationQuaternion=BABYLON.Quaternion.RotationYawPitchRoll(bot.yaw,0,0);
    bot.ch.currentAnim=null;bot.label.style.display='';
    updateAlive();
   }
@@ -1287,6 +1507,7 @@ function updateBot(bot,dt){
   bot.targetEntity=best; bot.targetDist=bestDist;
  }
  let moveDir=null,speed=4.6*d.speed,aiming=false;
+ bot.ch.aimBlend=lerp(bot.ch.aimBlend,bot.targetEntity?1:.55,1-Math.exp(-7*dt));
  if(bot.targetEntity&&G.time>=bot.reactAt){
   bot.state='combat'; aiming=true;
   const tp=bot.targetEntity.ch.root.position;
@@ -1314,14 +1535,23 @@ function updateBot(bot,dt){
  if(moveDir){
   pos.addInPlace(moveDir.scale(speed*dt));
   resolveColliders(pos,.55);
-  playAnim(bot.ch,aiming?'Walk':'Run',true,aiming?1:1.15);
+  // gait speed matched to ground speed = planted feet, no skating
+  playAnim(bot.ch,aiming?'Walk':'Run',true,clamp(speed/3.4,.75,1.65));
  }else playAnim(bot.ch,aiming?'Attacking_Idle':'Idle',true,1);
+ bot.ch.moveSpeed=moveDir?speed:0;
+ if(bot.targetEntity){
+  const tp2=bot.targetEntity.ch.root.position;
+  bot.ch.aimPitch=Math.atan2((tp2.y+1.25)-(pos.y+1.45),Math.hypot(tp2.x-pos.x,tp2.z-pos.z));
+ }
  pos.y=groundH(pos.x,pos.z);
  // smooth facing
- let dy=bot.yaw-bot.ch.root.rotation.y;
+ let dy=bot.yaw-bot.ch.faceYaw;
  while(dy>Math.PI)dy-=Math.PI*2; while(dy<-Math.PI)dy+=Math.PI*2;
- bot.ch.root.rotation.y+=dy*Math.min(1,dt*9);
- bot.ch.yaw=bot.ch.root.rotation.y;
+ bot.ch.faceYaw+=dy*Math.min(1,dt*9);
+ bot.ch.yaw=bot.yaw;
+ bot.ch.leanX=lerp(bot.ch.leanX,(moveDir?.05:.015)+bot.ch.hitPulse*.12,1-Math.exp(-6*dt));
+ bot.ch.root.rotationQuaternion=BABYLON.Quaternion.RotationYawPitchRoll(
+  bot.ch.faceYaw,bot.ch.leanX,0);
  if(bot.hitFlash>0)bot.hitFlash-=dt;
 }
 
@@ -1359,15 +1589,25 @@ function updatePlayer(dt){
  const aiming=G.ads||G.firing;
  let targetYaw=G.yaw;
  if(!aiming&&move.lengthSquared()>.01)targetYaw=Math.atan2(move.x,move.z);
- let dy=targetYaw-G.player.ch.root.rotation.y;
+ let dy=targetYaw-G.player.ch.faceYaw;
  while(dy>Math.PI)dy-=Math.PI*2;while(dy<-Math.PI)dy+=Math.PI*2;
- G.player.ch.root.rotation.y+=dy*Math.min(1,dt*12);
- G.player.ch.yaw=G.player.ch.root.rotation.y;
+ G.player.ch.faceYaw+=dy*Math.min(1,dt*12);
+ G.player.ch.yaw=targetYaw;
  const moving=mag>.12;
- if(!G.grounded)playAnim(G.player.ch,'Walk',true,.6);
- else if(aiming)playAnim(G.player.ch,'Attacking_Idle',true,moving?1.4:1);
- else if(moving)playAnim(G.player.ch,sprint?'Run':'Walk',true,sprint?1.15:1.1);
- else playAnim(G.player.ch,'Idle',true,1);
+ const ch=G.player.ch;
+ ch.aimBlend=lerp(ch.aimBlend,G.ads||G.firing?1:moving?.82:.62,1-Math.exp(-10*dt));
+ ch.aimPitch=G.pitch;
+ ch.moveSpeed=moving?speed:0;
+ // heavy lean into acceleration/strafe, crouch-dip while ADS
+ const leanT=moving?clamp(mz,.0,1)*.055:0, rollT=clamp(-mx,-1,1)*.045;
+ ch.leanX=lerp(ch.leanX,leanT+(G.ads?.035:0),1-Math.exp(-8*dt));
+ ch.leanZ=lerp(ch.leanZ,rollT,1-Math.exp(-8*dt));
+ ch.root.rotationQuaternion=BABYLON.Quaternion.RotationYawPitchRoll(
+  ch.faceYaw,ch.leanX,ch.leanZ);
+ if(!G.grounded)playAnim(ch,'Walk',true,.55);
+ else if(aiming&&!moving)playAnim(ch,'Attacking_Idle',true,1);
+ else if(moving)playAnim(ch,sprint?'Run':'Walk',true,clamp(speed/3.6,.8,1.9));
+ else playAnim(ch,'Idle',true,1);
  // storm damage
  const sd=Math.hypot(pos.x-G.storm.center.x,pos.z-G.storm.center.z);
  if(sd>G.storm.radius&&G.mode!=='team'&&G.time>G.graceUntil){
@@ -1383,7 +1623,7 @@ function updatePlayer(dt){
  const adsT=G.ads?1:0;
  G.adsBlend=lerp(G.adsBlend||0,adsT,1-Math.exp(-14*dt));
  const portrait=innerWidth<innerHeight;const dist=lerp(portrait?8.6:6.8,portrait?5.2:4.0,G.adsBlend);
- const shoulder=lerp(portrait?.45:.9,portrait?.55:.95,G.adsBlend);
+ const shoulder=lerp(portrait?-.45:-.9,portrait?-.55:-.95,G.adsBlend);
  const head=pos.add(V3(0,1.72,0));
  const back=cameraForward().scale(-1);
  const right=V3(Math.cos(G.yaw),0,-Math.sin(G.yaw));
@@ -1420,7 +1660,7 @@ function jump(){
  }
 }
 /* building */
-const wallMat=()=>pbr('wallMat',{color:'#a8d8ee',emissive:'#5ec8f0',emissiveI:.35,roughness:.3,alpha:.88});
+const wallMat=()=>pbr('wallMat',{color:'#9a7d68',tex:brickPhoto,bump:brickNor,bumpLevel:1.2,roughness:.96,env:.25});
 function buildPiece(ramp=false){
  if(G.mode==='zero'){centerMsg('البناء معطّل في هذا النمط',900);return}
  if(G.wood<10){centerMsg('لا خشب كافٍ — اجمع من الصناديق',1100);return}
@@ -1440,7 +1680,8 @@ function buildPiece(ramp=false){
   boxes.push({minX:at.x-1.6,maxX:at.x+1.6,minZ:at.z-1.6,maxZ:at.z+1.6,top:at.y+2.7});
  }
  mesh.material=wallMat(); mesh.receiveShadows=true; shadowGen.addShadowCaster(mesh);
- mesh.metadata={surface:'metal',built:true}; pickables.push(mesh);
+ mesh.metadata={surface:'brick',built:true}; pickables.push(mesh);
+ registerCoverMesh(mesh,'brick',.02,true);
  G.walls.push(mesh);
  burst(at.add(V3(0,1.2,0)),'#bfe9ff',16,4,.5,.15);
  AudioSys.build(); updateHUD();
@@ -1536,6 +1777,9 @@ function projectLabels(){
 function clearMatch(){
  G.bots.forEach(b=>{b.ch.root.dispose();b.label.remove()});G.bots=[];
  if(G.player){G.player.ch.root.dispose();G.player=null}
+ allCharacters.length=0;
+ for(let i=coverBoxes.length-1;i>=0;i--)if(coverBoxes[i].dynamic)coverBoxes.splice(i,1);
+ for(let i=coverCylinders.length-1;i>=0;i--)if(coverCylinders[i].dynamic)coverCylinders.splice(i,1);
  G.walls.forEach(w=>w.dispose());G.walls=[];
  boxes.length=0;
  $('killfeed').innerHTML='';$('labels').innerHTML='';
@@ -1544,10 +1788,10 @@ function applyModeLighting(){
  const night=G.mode==='night';
  skyMat.setFloat('uNight',night?1:0);
  scene.fogDensity=night?.006:.0008;
- scene.fogColor=night?new BABYLON.Color3(.07,.11,.18):new BABYLON.Color3(.55,.75,1);
- scene.clearColor=night?new BABYLON.Color4(.07,.11,.18,1):new BABYLON.Color4(.16,.45,.95,1);
- sun.intensity=night?.5:4.1; hemi.intensity=night?.3:1.18;
- heartLight.intensity=night?520:240;
+ scene.fogColor=night?new BABYLON.Color3(.07,.11,.18):new BABYLON.Color3(.68,.76,.84);
+ scene.clearColor=night?new BABYLON.Color4(.07,.11,.18,1):new BABYLON.Color4(.55,.66,.78,1);
+ sun.intensity=night?.5:3.3; hemi.intensity=night?.3:.68;
+ heartLight.intensity=night?260:110;
 }
 function startGame(){
  AudioSys.init();
@@ -1701,21 +1945,21 @@ $('menuBtn').onclick=()=>{
 };
 /* ---------- post-processing (game-visuals) ---------- */
 function setupPost(){
- if(settings.quality==='low')return;
- const pipe=new BABYLON.DefaultRenderingPipeline('pipe',true,scene,[camera]);
+ if(settings.quality==='low'||settings.quality==='medium')return;
+ const pipe=new BABYLON.DefaultRenderingPipeline('pipe',false,scene,[camera]);
  pipe.bloomEnabled=true;
- pipe.bloomThreshold=.9;pipe.bloomWeight=settings.quality==='ultra'?.2:.13;
+ pipe.bloomThreshold=1.05;pipe.bloomWeight=settings.quality==='ultra'?.12:.07;
  pipe.bloomKernel=28;pipe.bloomScale=.5;
  pipe.fxaaEnabled=true;
- pipe.sharpenEnabled=true;pipe.sharpen.edgeAmount=.32;pipe.sharpen.colorAmount=.6;
+ pipe.sharpenEnabled=true;pipe.sharpen.edgeAmount=.22;pipe.sharpen.colorAmount=.35;
  pipe.imageProcessingEnabled=true;
- pipe.imageProcessing.toneMappingEnabled=true;
+ pipe.imageProcessing.toneMappingEnabled=false;
  pipe.imageProcessing.toneMappingType=BABYLON.ImageProcessingConfiguration.TONEMAPPING_ACES;
- pipe.imageProcessing.exposure=1.14;
- pipe.imageProcessing.contrast=1.1;
- try{pipe.imageProcessing.colorCurvesEnabled=true;pipe.imageProcessing.colorCurves.saturation=28}catch(e){}
+ pipe.imageProcessing.exposure=1.28;
+ pipe.imageProcessing.contrast=1.05;
+ try{pipe.imageProcessing.colorCurvesEnabled=true;pipe.imageProcessing.colorCurves.saturation=-6}catch(e){}
  pipe.imageProcessing.vignetteEnabled=true;
- pipe.imageProcessing.vignetteWeight=1.05;
+ pipe.imageProcessing.vignetteWeight=.65;
  if(settings.quality==='high'||settings.quality==='ultra'){
   try{const ssao=new BABYLON.SSAO2RenderingPipeline('ssao',scene,{ssaoRatio:.5,blurRatio:.5},[camera]);
    ssao.radius=1.2;ssao.totalStrength=.42;ssao.samples=8;}catch(e){}
@@ -1740,7 +1984,7 @@ engine.runRenderLoop(()=>{
  domeBlocks.forEach(b=>{
   const m=b.metadata;
   const breathe=.5+.5*Math.sin(t*.55+m.phase);
-  b.position.copyFrom(m.home).addInPlace(m.out.scale(breathe*.85));
+  b.position.copyFrom(m.home).addInPlace(m.out.scale(breathe*.32));
  });
  shards.forEach(s=>{
   s.position.y=s.metadata.baseY+Math.sin(t*.8+s.metadata.phase)*.7;
@@ -1750,7 +1994,7 @@ engine.runRenderLoop(()=>{
   const pulse=1+Math.sin(t*2.1)*.06;
   heartCore.scaling.set(pulse,pulse,pulse);
   heartCore.rotation.y+=dt*.35;
-  heartLight.intensity=(G.mode==='night'?500:235)+Math.sin(t*2.1)*55;
+  heartLight.intensity=(G.mode==='night'?250:105)+Math.sin(t*2.1)*22;
  }
  if(G.storm.mat)G.storm.mat.setFloat('uTime',t);
  // tracers/shells decay
@@ -1840,14 +2084,15 @@ addEventListener('resize',()=>engine.resize());
     if(shot==='fight'||shot==='mobile'){
      // stage a readable fight: bot in front, aim at it, fire bursts
      const p=G.player.ch.root.position;
+     p.set(-34,groundH(-34,48),48);
      G.yaw=Math.atan2(-p.x,-p.z);G.pitch=-.04;
      const bot=G.bots[0];
      const fwd=V3(Math.sin(G.yaw),0,Math.cos(G.yaw));
      const side=V3(Math.cos(G.yaw),0,-Math.sin(G.yaw));
-     bot.ch.root.position.copyFrom(p.add(fwd.scale(7.6)).add(side.scale(.7)));
+     bot.ch.root.position.copyFrom(p.add(fwd.scale(4.6)).add(side.scale(.35)));
      bot.ch.root.position.y=groundH(bot.ch.root.position.x,bot.ch.root.position.z);
      bot.targetPos=bot.ch.root.position.clone();
-     bot.shield=0; bot.hp=bot.maxHp;
+     bot.shield=0; bot.hp=9999; bot.maxHp=9999;
      G.yaw=Math.atan2(bot.ch.root.position.x-p.x,bot.ch.root.position.z-p.z);
      G.pitch=-.055;
      G.ads=true;
@@ -1856,9 +2101,13 @@ addEventListener('resize',()=>engine.resize());
       const pp=G.player.ch.root.position;
       const ff=V3(Math.sin(stageYaw),0,Math.cos(stageYaw));
       const ss=V3(Math.cos(stageYaw),0,-Math.sin(stageYaw));
-      bot.ch.root.position.copyFrom(pp.add(ff.scale(7.6)).add(ss.scale(.7)));
+      bot.ch.root.position.copyFrom(pp.add(ff.scale(4.6)).add(ss.scale(.35)));
       bot.ch.root.position.y=groundH(bot.ch.root.position.x,bot.ch.root.position.z);
-      bot.ch.root.rotation.y=Math.atan2(pp.x-bot.ch.root.position.x,pp.z-bot.ch.root.position.z);
+      bot.yaw=Math.atan2(pp.x-bot.ch.root.position.x,pp.z-bot.ch.root.position.z);bot.ch.faceYaw=bot.yaw;bot.ch.aimBlend=1;
+      G.player.ch.faceYaw=G.yaw;G.player.ch.aimBlend=1;
+      const camFwd=V3(Math.sin(G.yaw),0,Math.cos(G.yaw));
+      const camRight=V3(Math.cos(G.yaw),0,-Math.sin(G.yaw));
+      camera.position.copyFrom(pp.add(V3(0,2.05,0)).subtract(camFwd.scale(4.4)).subtract(camRight.scale(.95)));
       bot.targetPos=bot.ch.root.position.clone(); bot.reactAt=G.time+999; bot.targetEntity=null;
       G.yaw=Math.atan2(bot.ch.root.position.x-camera.position.x,bot.ch.root.position.z-camera.position.z); G.pitch=-.085;
       G.firing=true;tryFire(performance.now()/1000);G.firing=false;
@@ -1873,7 +2122,46 @@ addEventListener('resize',()=>engine.resize());
  }
 })();
 /* test hooks (web-game-playtest) */
-window.__game={G,settings,startGame,tryFire,switchWeapon,jump,buildPiece,DIFFS,
+window.__game={G,settings,startGame,tryFire,switchWeapon,jump,buildPiece,DIFFS,raycastShot,botShoot,coverBoxes,coverCylinders,
+ coverTest(){ // bot fires at player behind a brick wall/tree, then in the open
+  const bot=G.bots[0],p=G.player.ch.root.position;
+  p.set(-34,groundH(-34,48),48);
+  G.yaw=Math.atan2(-p.x,-p.z);G.player.ch.faceYaw=G.yaw;
+  const fwd=V3(Math.sin(G.yaw),0,Math.cos(G.yaw));
+  bot.ch.root.position.copyFrom(p.add(fwd.scale(7)));
+  bot.ch.root.position.y=groundH(bot.ch.root.position.x,bot.ch.root.position.z);
+  bot.ch.faceYaw=Math.atan2(p.x-bot.ch.root.position.x,p.z-bot.ch.root.position.z);
+  bot.targetEntity=G.player;bot.alive=true;
+  const wallPos=p.add(fwd.scale(2.0));
+  const wall=BABYLON.MeshBuilder.CreateBox('coverTestWall',{width:4,height:2.6,depth:.6},scene);
+  wall.position.set(wallPos.x,groundH(wallPos.x,wallPos.z)+1.3,wallPos.z);
+  wall.rotation.y=G.yaw;wall.material=pbr('coverTestBrick',{color:'#9a7d68',tex:brickPhoto,bump:brickNor,roughness:.96});
+  wall.metadata={surface:'brick'};registerCoverMesh(wall,'brick',.02,true);
+  const savedDiff=G.diff;G.diff='nightmare';G.graceUntil=0;
+  G.player.hp=100;G.player.shield=0;
+  const from=muzzleWorld(bot.ch),to=p.add(V3(0,1.25,0));
+  const ray=raycastShot(from,to.subtract(from).normalize(),40,bot,{includePlayer:true});
+  for(let i=0;i<6;i++)botShoot(bot);
+  const hpBehindCover=G.player.hp;
+  wall.dispose();
+  for(let i=coverBoxes.length-1;i>=0;i--)if(coverBoxes[i].dynamic)coverBoxes.splice(i,1);
+  for(let i=0;i<10&&G.player.hp>=hpBehindCover;i++)botShoot(bot);
+  const hpOpen=G.player.hp;
+  // tree trunk cylinder between bot and player must also stop every shot
+  G.player.hp=100;G.player.shield=0;
+  const treePos=p.add(fwd.scale(3.0));
+  registerCoverCylinder(treePos.x,treePos.z,.46,groundH(treePos.x,treePos.z),
+   groundH(treePos.x,treePos.z)+6,'wood',true);
+  const rayTree=raycastShot(from,to.subtract(from).normalize(),40,bot,{includePlayer:true});
+  for(let i=0;i<6;i++)botShoot(bot);
+  const hpBehindTree=G.player.hp;
+  for(let i=coverCylinders.length-1;i>=0;i--)if(coverCylinders[i].dynamic)coverCylinders.splice(i,1);
+  G.diff=savedDiff;
+  return {rayCover:!!ray?.cover,raySurface:ray?.pickedMesh?.metadata?.surface||null,
+   hpBehindCover,hpOpen,rayTreeCover:!!rayTree?.cover,
+   rayTreeSurface:rayTree?.pickedMesh?.metadata?.surface||null,hpBehindTree,
+   coverBoxes:coverBoxes.length,coverCylinders:coverCylinders.length};
+ },
  state:()=>({ready:!!window.__ready,state:G.state,mode:G.mode,diff:G.diff,
   hp:G.player?.hp,alive:G.alive,bots:G.bots.filter(b=>b.alive).length,
   playerPos:G.player?G.player.ch.root.position.asArray():null,

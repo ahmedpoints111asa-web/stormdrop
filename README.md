@@ -22,7 +22,9 @@ node server.js   # http://localhost:3000
 
 ## التقنية
 Babylon.js محلي بلا CDN: PBR + HDRI environment، ظلال PCF،
-DefaultRenderingPipeline (Bloom + ACES + FXAA + vignette، وSSAO/grain
-على Ultra)، thin-instanced nature، particles، animation blending،
+DefaultRenderingPipeline على High/Ultra (Bloom + FXAA + vignette + SSAO)،
+شخصية مشغّلة واقعية CC0 بقبضة يدين IK عددية وتصويب من الكتف،
+نظام احتماء باليستي (الطوب/الأشجار/الصخور/المباني/السيارات توقف الرصاص)،
+thin-instanced nature، particles، animation blending،
 hitscan من الكاميرا، بوتات FSM (perceive→decide→steer)، جودة
 Low/Medium/High/Ultra. الأصول CC0 موثقة في ASSETS.md.

@@ -19,3 +19,7 @@
   tufts, dome panels/windows, weapon attachments, outfit kit.
 - web-game-playtest: CDP screenshot runner (shot.mjs), __game state hooks,
   staged fight capture, console exception capture.
+- Round 5: numeric two-bone IK two-hand grip (onBeforeCameraRender),
+  ballistic cover registry (walls/trees/rocks/buildings/cars stop bullets),
+  procedural death fall/flinch, desaturated cinematic grade, ruined brick
+  walls with snow caps/rubble as real cover.
