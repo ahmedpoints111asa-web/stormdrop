@@ -3,6 +3,5 @@ services:
     name: stormdrop
     runtime: node
     plan: free
-    buildCommand: npm install
-    startCommand: npm start
-    healthCheckPath: /api/health
+    buildCommand: ""
+    startCommand: node server.js

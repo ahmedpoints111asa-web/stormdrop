@@ -1,1 +1,4 @@
-{"description":"StormDrop — an original low-poly 3D battle royale in the browser (Three.js).","engines":{"node":">=18"},"license":"MIT","main":"server.js","name":"stormdrop","scripts":{"start":"node server.js"},"version":"1.0.0"}
+{"name":"stormdrop","version":"3.0.0","private":true,
+ "description":"StormDrop polar battle royale — Babylon.js engine",
+ "scripts":{"start":"node server.js","check":"node --check server.js && node --check app.js"},
+ "engines":{"node":">=18"}}
